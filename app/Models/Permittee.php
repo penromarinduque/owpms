@@ -170,6 +170,8 @@ class Permittee extends Model implements Auditable
 
     }
 
-
+    public function ltpApplcitions(){
+        return $this->hasMany(LtpApplication::class, 'permittee_id', 'id');
+    }
 
 }

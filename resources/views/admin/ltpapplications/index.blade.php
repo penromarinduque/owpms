@@ -182,6 +182,7 @@ active
                                                             <input type="hidden" name="category" value="{{ request('category') }}">
                                                             <input type="hidden" name="application_no" value="{{ request('application_no') }}" >
                                                             <input type="hidden" name="status" value="{{ request('status') }}" >
+                                                            <input type="hidden" name="permittee" value="{{ request('permittee') }}" >
                                                             <div class="mb-2">
                                                                 <select name="sort_by" id="" placeholder="Sort By" class="form-select">
                                                                     <option value="">-Select Sort By-</option>
@@ -221,6 +222,14 @@ active
                                                             <input type="hidden" name="sort_order" value="{{ request('sort_order') }}">
                                                             <div class="mb-2">
                                                                 <input type="text" name="application_no" value="{{ request('application_no') }}" placeholder="Application No." class="form-control">
+                                                            </div>
+                                                            <div class="mb-2">
+                                                                <select class="form-select" name="permittee" id="">
+                                                                    <option value="">-Select Permittee-</option>
+                                                                    @foreach ($permittees as $permittee)
+                                                                        <option value="{{ $permittee->id }}" {{ request('permittee') == $permittee->id ? 'selected' : ''}}>{{ $permittee->user->personalInfo->first_name . ' ' . $permittee->user->personalInfo->last_name }}</option>
+                                                                    @endforeach
+                                                                </select>
                                                             </div>
                                                             <div class="mb-2">
                                                                 <select class="form-select" name="status" id="">

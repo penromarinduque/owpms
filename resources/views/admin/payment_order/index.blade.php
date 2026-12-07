@@ -127,7 +127,8 @@ active
                     </tbody>
                 </table>
             </div>
-            {{ $paymentOrders->links() }}
+            <br>
+            {{ $paymentOrders->appends(request()->query())->links() }}
         </div>
     </div>
 </div>

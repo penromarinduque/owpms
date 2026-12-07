@@ -221,11 +221,12 @@ active
                                             <a href="{{ route('paymentorder.viewreceipt', Crypt::encryptString($paymentOrder->id)) }}" target="_blank" class="btn btn-sm btn-outline-primary mb-2 @if(!$paymentOrder->receipt_url) disabled @endif"  data-bs-toggle="tooltip" data-bs-title="View Receipt">
                                                 <i class="fa-solid fa-eye"></i>
                                             </a>
-                                        </div>
+                                        </div>      
                                     @endif --}}
                                     {{-- @if (in_array($ltp_application->application_status, ['paid', 'inspection-rejected','all']) )   
                                         <a href="{{ route('inspection.index', Crypt::encryptString($ltp_application->id)) }}" target="_blank" class="btn btn-sm btn-secondary mb-2"  data-bs-toggle="tooltip" data-bs-title="View Inspection"><i class="fas fa-eye"></i></a>
                                     @endif --}}
+                                    
                                     @if ($ltp_application->application_status != 'draft')
                                         <a href="#" onclick="showViewApplicationLogsModal({{ $ltp_application->id }})" class="btn btn-sm btn-success mb-2"  data-bs-toggle="tooltip" data-bs-title="Logs">
                                             <i class="fas fa-history"></i>
@@ -234,7 +235,7 @@ active
                                 </td>
                             </tr>
                         @empty
-                            <tr>
+                            <tr>   
                                 <td colspan="7" class="text-center">No record found.</td>
                             </tr>
                         @endforelse
@@ -251,9 +252,6 @@ active
         </div>
     </div>
 </div>
-
-
-
 
 @endsection
 

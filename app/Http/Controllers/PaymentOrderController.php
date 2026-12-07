@@ -45,7 +45,14 @@ class PaymentOrderController extends Controller
 
         if($request->has('search') && $request->search != '') {
             $search = $request->search;
-            $query->where('order_number', 'like', '%' . $search . '%');
+            $query->where('order_number', 'like', '%' . $search . '%')
+            ->orWhere(function($q) use ($search) {
+                $q->whereHas('ltpApplication.permittee.user.personalInfo', function($q2) use ($search) {
+                    $q2->where('first_name', 'like', '%' . $search . '%')
+                    ->orWhere('last_name', 'like', '%' . $search . '%')
+                    ->orWhere('middle_name', 'like', '%' . $search . '%');
+                });
+            });
         }
 
 

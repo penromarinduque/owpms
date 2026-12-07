@@ -44,11 +44,21 @@ class LtpApplicationController extends Controller
         $sort_by = $request->has('sort_by') && $request->sort_by != null ? $request->sort_by : 'created_at';
         $sort_order = $request->has('sort_order') && $request->sort_order != null ? $request->sort_order : 'asc';
 
+        $permittees = Permittee::query()->with([
+            'user.personalInfo'
+        ])->whereHas('ltpApplcitions')->get();
+
         $this->checkIndexAuthorization($category);
 
         if($request->has('application_no')) {
             $ltp_application_query->where([
                 ['application_no', 'LIKE', '%' . $request->application_no . '%']
+            ]);
+        }
+
+        if($request->has('permittee')) {
+            $ltp_application_query->where([
+                ['permittee_id', '=', $request->permittee]
             ]);
         }
 
@@ -76,7 +86,8 @@ class LtpApplicationController extends Controller
             '_ltp_application' => new LtpApplication,
             'title' => 'LTP Applications',
             "ltp_applications" => $ltp_applications->orderBy($sort_by, $sort_order)->paginate(20),
-            "_ltp_requirement" => $_ltp_requirement
+            "_ltp_requirement" => $_ltp_requirement,
+            "permittees" => $permittees,
         ]);
     }
 
