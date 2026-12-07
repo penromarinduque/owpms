@@ -48,7 +48,6 @@
 
             for (const url of fileUrls) {
                 const response = await fetch(url);
-                
                 if (!response.ok) {
                     console.error(`HTTP Error ${response.status} when fetching: ${url}`);
                     continue;
@@ -95,7 +94,7 @@
             URL.revokeObjectURL(blobUrl);
 
         } catch (error) {
-            $("#downloadCompleteLtpError" + id).text("Error merging files");
+            $("#downloadCompleteLtpError" ).text("Error merging files");
             console.error("Error merging files:", error);
         }
     }
