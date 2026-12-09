@@ -22,11 +22,13 @@ use App\Http\Controllers\LtpFeeController;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
 use App\Http\Controllers\AccountController;
+use App\Http\Controllers\CityController;
 use App\Http\Controllers\DocumentController;
 use App\Http\Controllers\ForSignaturesController;
 use App\Http\Controllers\InspectionController;
 use App\Http\Controllers\IssuedOrController;
 use App\Http\Controllers\LtpController;
+use App\Http\Controllers\MigrationController;
 use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\RoleController;
 use App\Http\Controllers\UserRoleController;
@@ -37,12 +39,16 @@ use App\Http\Controllers\SignatoryController;
 use App\Http\Controllers\SpecieNatureController;
 use App\Http\Controllers\TestController;
 use App\Http\Controllers\WebhookController;
+use App\Models\InspectionReport;
 use App\Models\LtpApplication;
 use App\Models\LtpApplicationProgress;
+use App\Models\LtpPermit;
 use App\Models\PaymentOrder;
+use App\Models\PaymentOrderDetail;
 use App\Models\User;
 use App\Notifications\LtpApplicationExpired;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
@@ -55,8 +61,8 @@ Route::get('/', function () {
 // Auth
 Route::get('/login', [AuthController::class, 'showLoginForm'])->name('login')->middleware('guest');
 Route::post('/login', [AuthController::class, 'login'])->name('login.store');
-Route::get('/register', [AuthController::class, 'showRegisterForm'])->name('register');
-Route::post('/register', [AuthController::class, 'register']);
+// Route::get('/register', [AuthController::class, 'showRegisterForm'])->name('register');
+// Route::post('/register', [AuthController::class, 'register']);
 Route::post('/logout', [AuthController::class, 'logout'])->name('logout');
 Route::get('/activate-account/{user}', [AuthController::class, 'activateAcount'])->name('activate-account');
 
@@ -169,6 +175,8 @@ Route::middleware(['auth', 'permitteeVerified'])->group(function (){
             Route::post('return', [LtpApplicationController::class, 'return'])->name('ltpapplication.return')->middleware('permission:LTP_APPLICATION_RETURN');
             Route::post('reviewed/{id}', [LtpApplicationController::class, 'reviewed'])->name('ltpapplication.reviewed')->middleware('permission:LTP_APPLICATION_REVIEW');
             Route::post('accept/{id}', [LtpApplicationController::class, 'accept'])->name('ltpapplication.accept')->middleware('permission:LTP_APPLICATION_ACCEPT');
+            Route::post('bulk-accept', [LtpApplicationController::class, 'bulkAccept'])->name('ltpapplication.bulk-accept')->middleware('permission:LTP_APPLICATION_ACCEPT');
+            Route::post('accept-all', [LtpApplicationController::class, 'acceptAll'])->name('ltpapplication.accept-all')->middleware('permission:LTP_APPLICATION_ACCEPT');
             Route::get('permit/{id}', [LtpApplicationController::class, 'permit'])->name('ltpapplication.permit')->middleware('permission:LTP_APPLICATION_INSPECT');
             Route::post('permit/{id}', [LtpApplicationController::class, 'createPermit'])->name('ltpapplication.createPermit')->middleware('permission:LTP_APPLICATION_INSPECT');
             Route::get('edit-permit/{id}', [LtpApplicationController::class, 'editPermit'])->name('ltpapplication.editPermit')->middleware('permission:LTP_APPLICATION_INSPECT');
@@ -196,6 +204,8 @@ Route::middleware(['auth', 'permitteeVerified'])->group(function (){
         Route::get('view-receipt/{id}', [PaymentOrderController::class, 'viewReceipt'])->name('paymentorder.viewreceipt');
         Route::post('encode-serial-no/{id}', [PaymentOrderController::class, 'encodeSerialNo'])->name('paymentorder.encodeSerialNo');
         Route::get('test', [PaymentOrderController::class, 'test']);
+        Route::get("view-billing-statement/{id}", [PaymentOrderController::class, 'viewBillingStatement'])->name("paymentorder.viewBillingStatement");
+        Route::get("view-payment-order/{id}", [PaymentOrderController::class, 'viewPaymentOrder'])->name("paymentorder.viewPaymentOrder");
     });
 
     // Issued OR
@@ -353,28 +363,44 @@ Route::middleware(['auth', 'permitteeVerified'])->group(function (){
         Route::get('/print/{id}', [InspectionController::class, 'print'])->name('inspection.print');
         Route::post('/upload-document/{id}', [InspectionController::class, 'uploadDocument'])->name('inspection.uploadDocument');
         Route::get('/download-document/{id}', [InspectionController::class, 'downloadDocument'])->name('inspection.downloadDocument');
+        Route::get("/view/{id}", [InspectionController::class, 'viewInspectionReport'])->name("inspection.viewInspectionReport");
     });
 
     // For Signatures
     Route::prefix('for-signatures')->group(function () {
-       Route::get('/', [ForSignaturesController::class, 'index'])->name('for-signatures.index'); 
+       
        Route::post('inspection-report-permittee-sign/{id}', [ForSignaturesController::class, 'inspectionReportPermitteeSign'])->name('for-signatures.inspectionReportPermitteeSign');
        Route::post('inspection-report-permittee-sign-digital/{id}', [ForSignaturesController::class, 'inspectionReportPermitteeSignDigital'])->name('for-signatures.inspectionReportPermitteeSignDigital');
        Route::post('inspection-report-inspector-sign/{id}', [ForSignaturesController::class, 'inspectionReportInspectorSign'])->name('for-signatures.inspectionReportInspectorSign');
        Route::post('inspection-report-approver-sign/{id}', [ForSignaturesController::class, 'inspectionReportApproverSign'])->name('for-signatures.inspectionReportApproverSign');
        Route::post('inspection-report-rps-sign/{id}', [ForSignaturesController::class, 'inspectionReportRpsSign'])->name('for-signatures.inspectionReportRpsSign');
-    //    Route::post('ltp-chief-rps-sign/{id}', [ForSignaturesController::class, 'ltpChiefRpsSign'])->name('for-signatures.ltpChiefRpsSign');
+       Route::post('inspection-report-sign-selected', [ForSignaturesController::class, 'inspectionReportSignSelected'])->name('for-signatures.inspectionReportSignSelected');
+       // Route::post('ltp-chief-rps-sign/{id}', [ForSignaturesController::class, 'ltpChiefRpsSign'])->name('for-signatures.ltpChiefRpsSign');
        Route::post('ltp-chief-tsd-sign/{id}', [ForSignaturesController::class, 'ltpChiefTsdSign'])->name('for-signatures.ltpChiefTsdSign');
        Route::post('ltp-penro-sign/{id}', [ForSignaturesController::class, 'ltpPenroSign'])->name('for-signatures.ltpPenroSign');
+       Route::post('ltp-sign-selected', [ForSignaturesController::class, 'ltpSignSelected'])->name('for-signatures.ltpSignSelected');
        Route::post('payment-order-preparer-signed/{id}', [ForSignaturesController::class, 'paymentOrderPreparerSign'])->name('for-signatures.paymentOrderPreparerSign');
        Route::post('payment-order-approver-signed/{id}', [ForSignaturesController::class, 'paymentOrderApproverSign'])->name('for-signatures.paymentOrderApproverSign');
        Route::post('payment-order-oop-approver-signed/{id}', [ForSignaturesController::class, 'paymentOrderOopApproverSign'])->name('for-signatures.paymentOrderOopApproverSign');
+       Route::post('billing-statement-sign-selected', [ForSignaturesController::class, 'billingStatementSignSelected'])->name('for-signatures.billingStatementSignSelected');
+       Route::post('billing-statement-sign-all', [ForSignaturesController::class, 'billingStatementSignAll'])->name('for-signatures.billingStatementSignAll');
+       Route::post('payment-order-sign-selected', [ForSignaturesController::class, 'paymentOrderSignSelected'])->name('for-signatures.paymentOrderSignSelected'); 
+       Route::get('/{type}', [ForSignaturesController::class, 'index'])->name('for-signatures.index'); 
     });
 
     // LTP's
     Route::prefix('ltps')->group(function () {
         Route::get('/', [LtpController::class, 'index'])->name('ltps.index');
         Route::get('/view-permit/{id}', [LtpController::class, 'viewPermit'])->name('ltps.viewPermit');
+        Route::get('/view-signed-permit/{id}', [LtpController::class, 'viewSignedPermit'])->name('ltps.viewSignedPermit');
+        // Route::get('/view-complete-permit/{id}', [LtpController::class, 'viewCompletePermit'])->name('ltps.viewCompletePermit');
+        /** 
+         * AJAX route for fetching attachments 
+         * @method GET
+         * @route ltps/ajax-get-attachments 
+         * @return JSON response with urls of attachments for the given LTP ID
+         **/
+        Route::get('/ajax-get-attachments/{id}', [LtpController::class, 'ajaxGetAttachments'])->name('ltps.ajaxGetAttachments');
     });
 
     Route::prefix('documents')->group(function () {
@@ -390,7 +416,6 @@ Route::middleware(['auth', 'permitteeVerified'])->group(function (){
 Route::prefix('qr')->group(function () {
     Route::get('/', [QrController::class, 'index'])->name('qr.index');
 });
-
 
 
 // test routes
@@ -434,6 +459,10 @@ Route::get("token", function () {
     return csrf_token();
 });
 
+Route::group(["prefix" => "city", "as" => "city."], function () {
+    Route::get("ajaxGetByCountry", [CityController::class, 'ajaxGetByCountry'])->name("ajaxGetByCountry");
+});
+
 
 Route::prefix("tests")->group( function () {
     Route::get("/", [TestController::class, 'create'])->name("test.create");
@@ -441,20 +470,50 @@ Route::prefix("tests")->group( function () {
 });
 
 Route::get("test", function () {
-    $payment_order = PaymentOrder::find(1);
-    $preparedBy = $payment_order->preparedBy->getSignature();
-    $preparedByUrl = Storage::disk('s3')->temporaryUrl('signatures/' . $preparedBy->signature, now()->addMinutes(30));
-    $approvedBy =$payment_order->approvedBy->getSignature();
-    $approvedByUrl = Storage::disk('s3')->temporaryUrl('signatures/' . $approvedBy->signature, now()->addMinutes(30));
-    return Pdf::view("pdfs.billing-statement-pdf", [
-        "payment_order" => $payment_order,
-        "ltp_application" => $payment_order->ltpApplication,
-        "ltp_fee" => $payment_order->ltpFee,
-        "preparedByUrl" => $preparedByUrl,
-        "approvedByUrl" => $approvedByUrl,
-        "prepared_by" => $payment_order->preparedBy,
-        "approved_by" => $payment_order->approvedBy
-    ])
-    ->paperSize(8.5, 13, "in")
-    ->waitUntilReady();
+    $prefix = now()->format('Y-m'); // "2026-10"
+
+    $latestSerialNumber =  PaymentOrder::query()
+            ->where('serial_number', 'like', now()->format('Y-m') . '-%')
+            ->latest('serial_number')
+            ->value('serial_number');
+
+    if ($latestSerialNumber) {
+        // Extract the last part after the final hyphen and increment by 1
+        $lastNumber = (int) substr($latestSerialNumber, strrpos($latestSerialNumber, '-') + 1);
+        $nextNumber = $lastNumber + 1;
+    } else {
+        // First record of the month
+        $nextNumber = 1;
+    }
+
+    // Pads the number with leading zeros up to 4 digits (e.g., 2026-10-0002)
+    $nextSerialNumber = sprintf('%s-%04d', $prefix, $nextNumber);
+    return $nextSerialNumber;
+});
+
+Route::group(["prefix" => "migration", "as" => "migration.", "middleware" => ["userType:admin", "auth"]], function () {
+    Route::get("import-ltp", [MigrationController::class, 'importLtp'])->name("import-ltp");
+    Route::post("save-ltp", [MigrationController::class, 'saveLtp'])->name("save-ltp");
+});
+
+
+// temporary routes for migration
+// Route::get("migrate-release", function () {
+//     // return "test";
+//     $ltpApplications = LtpApplication::whereIn("application_status", ["released"])->get();
+//     foreach ($ltpApplications as $ltpApplication) {
+//         $log = LtpApplicationProgress::where("ltp_application_id", $ltpApplication->id)
+//             ->where("status", "released")
+//             ->first();
+//         if($log) {
+//             $ltpApplication->permit->released_date = $log->created_at;
+//             $ltpApplication->permit->save();
+//         }
+//     }
+//     return "done";
+// });
+
+Route::get("migrate-old-permits/{application_no}", function (Request $request, $application_no) {
+
+
 });

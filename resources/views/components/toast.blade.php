@@ -13,6 +13,7 @@
 <!-- JavaScript to Show Toast -->
 <script type="text/javascript" defer>
     $(function () {
+        console.log("test");
         @if (session()->has('success'))
             showToast('success', '{{ session('success') }}');
         @elseif (session()->has('error'))

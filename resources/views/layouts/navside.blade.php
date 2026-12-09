@@ -18,6 +18,7 @@
     $canViewPaymentOrders = auth()->user()->can('viewAny', App\Models\PaymentOrder::class);
     $canViewIssuedOfficialReceipts = auth()->user()->can('viewIssuedOr', App\Models\PaymentOrder::class);
     $canViewPaymentsNav = $canViewPaymentOrders || $canViewIssuedOfficialReceipts;
+    $canViewReports = auth()->user()->canViewReports();
 @endphp
 <nav id="sidebarMenu" class="sidebar d-lg-block bg-gray-800 text-white collapse" data-simplebar style="min-width: 300px;">
   <div class="sidebar-inner px-2 pt-3">
@@ -100,6 +101,15 @@
                             </a>
                         </li>
                         @endcan
+                        @if (Auth::user()->usertype == 'admin')
+                        <li class="nav-item {{ request()->routeIs('migration.import-ltp') ? 'active' : '' }}">
+                            <a class="nav-link" href="{{ route('migration.import-ltp') }}">
+                                <span class="sidebar-text">
+                                    Import LTP
+                                </span>
+                            </a>
+                        </li>
+                        @endif
                     </ul>
                 </div>
             </li>
@@ -208,18 +218,19 @@
 
         {{-- FOR SIGNATURE --}}
         <li class="nav-item">
-            <span class="nav-link collapsed d-flex justify-content-between align-items-center" data-bs-toggle="collapse" data-bs-target="#submenu-for-signatures" aria-expanded="true">
+            <span class="nav-link d-flex collapsed justify-content-between align-items-center" data-bs-toggle="collapse" data-bs-target="#submenu-for-signatures" aria-expanded="true">
                 <span>
                     <span class="sidebar-icon"><i class="fas fa-file-signature me-2"></i></span>
                     <span class="sidebar-text" >For Signatures</span>
                 </span>
-                <span class="link-arrow"><svg class="icon icon-sm" fill="currentColor" viewBox="0 0 20 20"
+                {{-- <span class="link-arrow"><svg class="icon icon-sm" fill="currentColor" viewBox="0 0 20 20"
                     xmlns="http://www.w3.org/2000/svg">
                     <path fill-rule="evenodd"
                         d="M7.293 14.707a1 1 0 010-1.414L10.586 10 7.293 6.707a1 1 0 011.414-1.414l4 4a1 1 0 010 1.414l-4 4a1 1 0 01-1.414 0z"
                         clip-rule="evenodd"></path>
                     </svg>
-                </span>
+                </span> --}}
+                <span class="link-arrow"><i class="fas fa-angle-right"></i></span>
             </span>
             <div class="multi-level collapse show" role="list" id="submenu-for-signatures" aria-expanded="false">
                 <ul class="flex-column nav">
@@ -351,13 +362,12 @@
 
     @endif
 
-    @if(Auth::user()->usertype == 'admin')
+    @if(Auth::user()->usertype == 'admin' || (Auth::user()->usertype == 'internal' && $canViewReports))
         <li class="nav-item">
             <span class="nav-link d-flex justify-content-between align-items-center opacity-50 pe-none">
                 <span class="sidebar-text fw-bold text-uppercase small">Reports</span>
             </span>
         </li>
-
         <li class="nav-item">
             <span class="nav-link collapsed d-flex justify-content-between align-items-center" data-bs-toggle="collapse" data-bs-target="#submenu-my-reports" aria-expanded="true">
                 <span>
@@ -383,9 +393,8 @@
                 </ul>
             </div>
         </li>
-
-        {{--  --}}
-
+    @endif
+    @if(Auth::user()->usertype == 'admin')
         <li class="nav-item">
             <span class="nav-link d-flex justify-content-between align-items-center opacity-50 pe-none">
                 <span class="sidebar-text fw-bold text-uppercase small">User Access</span>
@@ -406,6 +415,20 @@
             </a>
         </li>
     @endif
+
+        <li class="nav-item">
+            <span class="nav-link d-flex justify-content-between align-items-center opacity-50 pe-none">
+                <span class="sidebar-text fw-bold text-uppercase small">Support</span>
+            </span>
+        </li>
+
+        <li class="nav-item">
+            <a href="{{ asset('assets/OWMPS User Manual.pdf')  }}" class="nav-link">
+                <span class="sidebar-icon"><i class="fas fa-book me-2"></i></span>
+                <span class="sidebar-text">User's Manual</span>
+            </a>
+        </li>
+
     </ul>
   </div>
 </nav>

@@ -123,8 +123,8 @@ class LtpApplicationPolicy
             && in_array('LTP_APPLICATION_INSPECT', $user->getUserPermissions())
             && $inspectionReport->permittee_signed
             && $inspectionReport->inspector_signed
-            && $inspectionReport->approver_signed
-            && Storage::exists('inspection_report/'.$ltpApplication->inspectionReport->id.'.pdf');
+            && $inspectionReport->approver_signed;
+            // && Storage::exists('inspection_report/'.$ltpApplication->inspectionReport->id.'.pdf');
     }
 
     public function updateLtp(User $user, LtpApplication $ltpApplication) {
@@ -151,8 +151,10 @@ class LtpApplicationPolicy
 
     public function downloadLtp(User $user, LtpApplication $ltpApplication) {
         $permit = $ltpApplication->permit;
-        return (in_array('LTP_APPLICATION_RELEASE', $user->getUserPermissions()) && $user->id == $ltpApplication->permittee->user_id)
-            || ($user->id != $ltpApplication->permittee->user_id || ($permit && $permit->penro_signed && $permit->chief_tsd_signed));
+        return (
+            // in_array('LTP_APPLICATION_RELEASE', $user->getUserPermissions()) && 
+                $user->id == $ltpApplication->permittee->user_id && $ltpApplication->application_status == LtpApplication::STATUS_RELEASED)
+            || ($user->id != $ltpApplication->permittee->user_id ) && ($permit && $permit->penro_signed && $permit->chief_tsd_signed);
     }
 
     public function review(User $user, LtpApplication $ltpApplication) {
@@ -165,6 +167,10 @@ class LtpApplicationPolicy
 
     public function accept(User $user, LtpApplication $ltpApplication) {
         return in_array('LTP_APPLICATION_ACCEPT', $user->getUserPermissions()) && $ltpApplication->application_status == LtpApplication::STATUS_REVIEWED;
+    }
+
+    public function bulkAccept(User $user) {
+        return in_array('LTP_APPLICATION_ACCEPT', $user->getUserPermissions());
     }
 
     public function return(User $user, LtpApplication $ltpApplication) {
@@ -210,6 +216,6 @@ class LtpApplicationPolicy
     }
 
     public function cancelApplication(User $user, LtpApplication $ltpApplication) {
-        return ($user->id == $ltpApplication->permittee->user_id) && in_array($ltpApplication->application_status, [LtpApplication::STATUS_RESUBMITTED, LtpApplication::STATUS_SUBMITTED]);
+        return ($user->id == $ltpApplication->permittee->user_id) && in_array($ltpApplication->application_status, [LtpApplication::STATUS_RESUBMITTED, LtpApplication::STATUS_SUBMITTED, LtpApplication::STATUS_UNDER_REVIEW]);
     }
 }

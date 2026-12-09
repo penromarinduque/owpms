@@ -64,7 +64,8 @@
                                     </tr>
                                     <tr>
                                         <td width="50%" class=" fw-bold">Fund Cluster : <u>151</u></td>
-                                        <td width="50%" class="text-end fw-bold">Date: <div class="" style="display: inline-block; border-bottom: 1px solid black; width: 100px" ><p class="mb-0 text-center">{{ date("d-M-y") }}</p></div></td>
+                                        <td width="50%" class="text-end fw-bold">Date: <div class="" style="display: inline-block; border-bottom: 1px solid black; width: 100px" ><p class="mb-0 text-center">{{ $ltp_application->paymentOrder->issued_date->format('d-M-y'
+                                        ) }}</p></div></td>
                                     </tr>
                                 </table>
                                 <br>
@@ -160,7 +161,7 @@
                                     <tr>    
                                         <td width="50%" ></td>
                                         <td width="50%" style="border-bottom: 1px solid black; ">
-                                            <img style="max-width: 150px" src="{{ $oopApproverUrl }}" alt="">
+                                            <img style="max-width: 250px" src="{{ $oopApproverUrl }}" alt="">
                                         </td>
                                     </tr>
                                     <tr>    

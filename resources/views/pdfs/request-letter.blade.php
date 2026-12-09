@@ -117,8 +117,9 @@ Request Letter
                             <p mt-0>{{date('F j, Y')}}</p>
                             <p> 
                                 <strong>CESAR P. ODI, <i>RPF</i></strong><br>
-                                OIC, PENR Officer<br>
-                                Boac, Marinduque
+                                PENR Officer<br>
+                                DENR-PENRO Marinduque<br>
+                                Bangbangalon, Boac, Marinduque
                             </p>
                         </div>
                     
@@ -182,19 +183,19 @@ Request Letter
                             <div class="mb-4">
                                 <p class="text-justify">
                                     &nbsp;&nbsp;&nbsp;&nbsp;The listed pupae/live species will be transported on or before
-                                    <strong><u>&nbsp;&nbsp;{{date('F j, Y', strtotime($application->transport_date))}}&nbsp;&nbsp;</u></strong> for the purpose of
+                                    <strong><u>&nbsp;&nbsp;{{date('F j, Y', strtotime($application->transport_date ))}}&nbsp;&nbsp;</u></strong> for the purpose of
                                     <strong><u>&nbsp;&nbsp;{{$application->purpose}}&nbsp;&nbsp;</u></strong> at 
-                                    <strong><u>&nbsp;&nbsp;{{ $application->transportDestination }}&nbsp;&nbsp;</u></strong>.
+                                    <strong><u>&nbsp;&nbsp;{{ $application->purpose == "export" ? ($application->exportDestination ? $application->exportDestination->city . ", " . $application->exportDestination->admin_name . ", " . $application->exportDestination->country : "Export destination not specified") : $application->transportDestination }}&nbsp;&nbsp;</u></strong>.
                                 </p>
                                 <p>&nbsp;&nbsp;&nbsp;&nbsp;Thank you.</p>
                             </div>
-                        
+
                             <!-- Signature Block -->
                             <div class="signature-block">
                                 <p>Sincerely, </p>
                                 <p class="mt-2 ">
                                     <br>
-                                    <img style="max-width: 150px" src="{{ $signatureUrl }}" alt="">
+                                    <img style="max-width: 250px" src="{{ $signatureUrl }}" alt="">
                                     <br><strong >{{ strtoupper($wcp->user->personalInfo->first_name) }} {{ strtoupper(substr($wcp->user->personalInfo->middle_name, 0, 1)) }}. {{ strtoupper($wcp->user->personalInfo->last_name) }}</strong><br>
                                     Owner, {{ $wfp->wildlifeFarm->farm_name }}
                                 </p>

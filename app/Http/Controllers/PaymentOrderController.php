@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\ElectronicSigratureTrait;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\Request;
 use App\Models\LtpApplication;
@@ -16,19 +17,27 @@ use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Facades\Storage;
 use App\Helpers\ApplicationHelper;
+use App\Models\Counter;
 use App\Models\User;
 use App\Notifications\LtpApplicationIOPaid;
 use App\Notifications\LtpApplicationPaid;
 use App\Notifications\PaymentOrderCreated;
 use App\Notifications\SignedNotification;
-use Barryvdh\DomPDF\Facade\Pdf;
+use Barryvdh\DomPDF\Facade\Pdf as FacadePdf;
+use Spatie\LaravelPdf\Facades\Pdf;
 use Faker\Provider\ar_EG\Payment;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Validation\Rule;
 
 class PaymentOrderController extends Controller
 {
+    use ElectronicSigratureTrait;
+    
     public function index(Request $request) {
         Gate::authorize('viewAny', PaymentOrder::class);
+
+        $sortBy = $request->input("sort_by") ? $request->input("sort_by") : "order_number";
+        $sortOrder = $request->input("sort_order") ? $request->input("sort_order") : "asc";
 
         $query = PaymentOrder::query()->with([
             'details'
@@ -36,10 +45,18 @@ class PaymentOrderController extends Controller
 
         if($request->has('search') && $request->search != '') {
             $search = $request->search;
-            $query->where('order_number', 'like', '%' . $search . '%');
+            $query->where('order_number', 'like', '%' . $search . '%')
+            ->orWhere(function($q) use ($search) {
+                $q->whereHas('ltpApplication.permittee.user.personalInfo', function($q2) use ($search) {
+                    $q2->where('first_name', 'like', '%' . $search . '%')
+                    ->orWhere('last_name', 'like', '%' . $search . '%')
+                    ->orWhere('middle_name', 'like', '%' . $search . '%');
+                });
+            });
         }
 
-        $paymentOrders = $query->orderBy('created_at', 'desc')->paginate(20);
+
+        $paymentOrders = $query->orderBy($sortBy, $sortOrder)->paginate(20);
 
         return view('admin.payment_order.index', [
             'paymentOrders' => $paymentOrders
@@ -88,7 +105,7 @@ class PaymentOrderController extends Controller
         $query = PaymentOrder::query()
         ->where('id', $id);
         $paymentOrder = $query->first();
-        $view = Pdf::loadView('admin.payment_order.billing-statement-pdf', [
+        $view = FacadePdf::loadView('admin.payment_order.billing-statement-pdf', [
             'payment_order' => $paymentOrder,
             "ltp_application" => $paymentOrder->ltpApplication,
             "ltp_fee" => $paymentOrder->ltpFee,
@@ -120,7 +137,7 @@ class PaymentOrderController extends Controller
             
         // ]);
         // return "asd";
-        $view = Pdf::loadView('admin.payment_order.oop-pdf', [
+        $view = FacadePdf::loadView('admin.payment_order.oop-pdf', [
             'payment_order' => $paymentOrder,
             "ltp_application" => $paymentOrder->ltpApplication,
             "ltp_fee" => $paymentOrder->ltpFee,
@@ -151,7 +168,7 @@ class PaymentOrderController extends Controller
 
             $year = date('Y');  
             $latest = PaymentOrder::where('year', $year)->orderBy('no', 'DESC')->first();
-            $no = $latest ? $latest->no + 1 : 1;
+            $no = $latest ? $latest->no + 1 : Counter::where("year", $year)->first()->billing_statement;
             $bill_no = $year."-".date('m-').str_pad($no, 5, '0', STR_PAD_LEFT);
 
             $paymentOrder = PaymentOrder::create([
@@ -279,27 +296,51 @@ class PaymentOrderController extends Controller
             'ltpFee'
         ])->find(Crypt::decryptString($id));
 
+        $prefix = now()->format('Y-m'); // "2026-10"
+
+        $year = now()->format('Y'); // e.g., "2026"
+        $month = now()->format('m'); // e.g., "10"
+
+        // Find the last serial number generated in the current year
+        $latestSerialNumber = PaymentOrder::query()
+            ->where('serial_number', 'like', $year . '-%')
+            ->latest('id') // Always sort by ID to get the chronologically latest record
+            ->value('serial_number');
+
+        if ($latestSerialNumber) {
+            // Extract the sequence digits after the final hyphen
+            $lastNumber = (int) substr($latestSerialNumber, strrpos($latestSerialNumber, '-') + 1);
+            $nextNumber = $lastNumber + 1;
+        } else {
+            // First record of the year
+            $nextNumber = Counter::where('year', $year)->first()->payment_order;
+        }
+
+        // Result format: 2026-10-0001 (Year - Current Month - Year-to-date Sequence)
+        $nextSerialNumber = sprintf('%s-%s-%04d', $year, $month, $nextNumber);
+
         return view('admin.payment_order.show', [
             'paymentOrder' => $paymentOrder,
+            'nextSerialNumber' => $nextSerialNumber,
             '_helper' => $_helper
         ]);
     }
 
     public function view(Request $request, string $id) {
-        $paymentOrder = PaymentOrder::find(Crypt::decryptString($id));
+        $application = LtpApplication::find(Crypt::decryptString($id));
+        $paymentOrder = $application->paymentOrder;
         $type = $request->has('type') ? $request->type : 'payment_order';
-
         Gate::authorize('view', $paymentOrder);
         
-        if(!Gate::allows('view-payment-order', $paymentOrder)) {
-            return redirect()->back()->with('error', 'You are not authorized to view this document');
-        }
+        // if(!Gate::allows('view-payment-order', $paymentOrder)) {
+        //     return redirect()->back()->with('error', 'You are not authorized to view this document');
+        // }
 
-        if($type == 'billing_statement') {
-            // $path = storage_path('app/private/' . $paymentOrder->billing_statement_doc);
-            $path = Storage::response($paymentOrder->billing_statement_doc, now()->addMinutes(30));
-        }
-        return Storage::response($paymentOrder->document, now()->addMinutes(30)); // storage_path('app/private/' . $paymentOrder->document);
+        $s3Path = ($type == 'billing_statement') 
+            ? "billing_statemenet/billing_statement_{$paymentOrder->id}.pdf"
+            : "payment_order/payment_order_{$paymentOrder->id}.pdf";
+
+        return Storage::disk('s3')->download($s3Path);
     }
 
     public function update(Request $request, string $payment_order_id) {
@@ -307,8 +348,9 @@ class PaymentOrderController extends Controller
         //
         $validator = Validator::make($request->all(), [
             'status' => 'required|in:cancelled,paid',
-            'or_no' => 'required_if:status,paid',
+            'or_no' => 'required_if:status,paid|unique:payment_orders,payment_reference,',
             'receipt' => 'required_if:status,paid',
+            'payment_date' => 'required|date',
             // 'serial_no' => 'required_if:status,paid|max:255'
         ]);
 
@@ -332,10 +374,10 @@ class PaymentOrderController extends Controller
                     'status' => $request->status,
                     'payment_reference' => $request->or_no,
                     'receipt_url' => $path,
+                    'payment_date' => $request->payment_date,
                     // 'serial_number' => $request->serial_no
                 ]);
                 
-
                 // update application progress
                 if($request->status == PaymentOrder::STATUS_PAID) {
                     $ltpApplication = $paymentOrder->ltpApplication;
@@ -379,7 +421,11 @@ class PaymentOrderController extends Controller
         Gate::authorize('encodeSerialNo', $paymentOrder);
 
         $validation = Validator::make($request->all(), [
-            'serial_no' => 'required|max:255'
+            'serial_no' => [
+                'required',
+                'max:255',
+                Rule::unique('payment_orders', 'serial_number')->ignore($paymentOrder->id),
+            ]
         ]);
 
         if($validation->fails()) {
@@ -402,5 +448,91 @@ class PaymentOrderController extends Controller
 
             return redirect()->back()->with('success', 'Serial Number encoded successfully');
         });
+    }
+
+    public function viewBillingStatement(Request $request, $id) {
+        $paymentOrder = PaymentOrder::find(Crypt::decryptString($id));
+
+        $preparedBySignatureUrl = null;
+        if($paymentOrder->prepared_signed) {
+            $prepared_by = $paymentOrder->preparedBy;
+            $preparedByUrl = Storage::disk('s3')->temporaryUrl('signatures/' . $prepared_by->getSignature()->signature, now()->addMinutes(30));
+            $preparedBySignature = $this->getElectronicSignature(
+                $prepared_by->personalInfo->first_name . " " . $prepared_by->personalInfo->middle_name . " " . $prepared_by->personalInfo->last_name,
+                $prepared_by->empPosition->position,
+                $preparedByUrl,
+                $paymentOrder->order_number,
+                "7",
+                $paymentOrder->id,
+                $paymentOrder->preparedBy->id,
+                null
+            );
+            $preparedBySignatureUrl = 'data:image/png;base64,' . base64_encode($preparedBySignature->body());
+        }
+        
+        $approvedBySignatureUrl = null;
+        if($paymentOrder->approved_signed) {
+            $approved_by = $paymentOrder->approvedBy;
+            $approvedByUrl = Storage::disk('s3')->temporaryUrl('signatures/' . $approved_by->getSignature()->signature, now()->addMinutes(30));
+            $approvedBySignature = $this->getElectronicSignature(
+                $approved_by->personalInfo->first_name . " " . $approved_by->personalInfo->middle_name . " " . $approved_by->personalInfo->last_name,
+                $approved_by->empPosition->position,
+                $approvedByUrl,
+                $paymentOrder->order_number,
+                "7",
+                $paymentOrder->id,
+                $paymentOrder->approvedBy->id,
+                null
+            );
+            $approvedBySignatureUrl = 'data:image/png;base64,' . base64_encode($approvedBySignature->body());
+        }
+
+        // Storage::disk('s3')->exists("generated_signatures/{$paymentOrder->approved_signed}") ? Storage::disk('s3')->temporaryUrl("generated_signatures/{$paymentOrder->approved_signed}", now()->addMinutes(30)) : null;
+        return Pdf::view('pdfs.billing-statement-pdf', [
+            "ltp_application" => $paymentOrder->ltpApplication,
+            'payment_order' => $paymentOrder,
+            'preparedByUrl' => $preparedBySignatureUrl,
+            'approvedByUrl' => $approvedBySignatureUrl,
+            "ltp_fee" => $paymentOrder->ltpFee,
+            "prepared_by" => $paymentOrder->preparedBy,
+            "approved_by" => $paymentOrder->approvedBy
+        ])
+        ->waitUntilReady();
+    }
+
+    public function viewPaymentOrder(Request $request, $id) {
+        $paymentOrder = PaymentOrder::find(Crypt::decryptString($id));
+        
+        $approvedBySignatureUrl = null;
+        if($paymentOrder->oop_approved_signed){
+            // return redirect()->back()->with('error', 'OOP Approver has not signed the payment order yet.');
+            $oop_approved_by = $paymentOrder->oopApprovedBy;
+            $oopApproverUrl = Storage::disk('s3')->temporaryUrl("signatures/" . $paymentOrder->oopApprovedBy->getSignature()->signature, now()->addMinutes(30));
+            $oopApproverSignature = $this->getElectronicSignature(
+                $paymentOrder->oopApprovedBy->personalInfo->first_name . " " . $paymentOrder->oopApprovedBy->personalInfo->middle_name . " " . $paymentOrder->oopApprovedBy->personalInfo->last_name,
+                $paymentOrder->oopApprovedBy->empPosition->position,
+                $oopApproverUrl,
+                $paymentOrder->serial_number,
+                "6",
+                $paymentOrder->id,
+                $paymentOrder->oopApprovedBy->id,
+                null
+            );
+            $approvedBySignatureUrl = 'data:image/png;base64,' . base64_encode($oopApproverSignature->body());
+        }
+        
+        $pdf = Pdf::view('pdfs.oop-pdf', [
+                "ltp_application" => $paymentOrder->ltpApplication,
+                'payment_order' => $paymentOrder,
+                'oopApproverUrl' => $approvedBySignatureUrl,
+                "ltp_fee" => $paymentOrder->ltpFee,
+                "oop_approved_by" => $paymentOrder->oopApprovedBy
+            ])
+            ->paperSize(8.5, 13, 'in')
+            ->landscape()
+            ->waitUntilReady();
+        $pdf->disk('s3')->save("payment_order/payment_order_" . $paymentOrder->id . ".pdf");
+
+        return $pdf;
     }
 }

@@ -13,7 +13,7 @@ class LtpApplication extends Model implements Auditable
     use HasFactory;
     use \OwenIt\Auditing\Auditable;
 
-    protected $fillable = ['permittee_id', 'application_no', 'application_status', 'application_date', 'transport_date', 'purpose', 'destination', 'digital_signature', 'year', 'no', 'io_user_id', 'specie_nature_id'];
+    protected $fillable = ['permittee_id', 'application_no', 'application_status', 'application_date', 'transport_date', 'purpose', 'destination', 'export_destination', 'digital_signature', 'year', 'no', 'io_user_id', 'specie_nature_id'];
 
     protected $casts = [
         'application_date' => 'datetime',
@@ -41,7 +41,7 @@ class LtpApplication extends Model implements Auditable
 
     // public function getLTPApplications($user_id)
     // {
-    //     return $this->select('permittee_id', 'application_id', 'application_status', 'application_date', 'transport_date', 'purpose', 'destination', 'digital_signature')
+    //     return $this->select('permittee_id', 'application_id', 'application_status', 'application_date', 'transport_date', 'purpose', 'destination', 'export_destination', 'digital_signature')
     //         ->where('')
     // }
 
@@ -130,6 +130,10 @@ class LtpApplication extends Model implements Auditable
         return $this->where('application_status', $status)->count();
     }
 
+    public function exportDestination() {
+        return $this->belongsTo(City::class, 'export_destination', 'id');
+    }
+
     public function inspectionReport() {
         return $this->hasOne(InspectionReport::class, 'ltp_application_id', 'id');
     }
@@ -148,5 +152,9 @@ class LtpApplication extends Model implements Auditable
 
     public function specieNature() {
         return $this->belongsTo(SpecieNature::class, 'specie_nature_id', 'id');
+    }
+
+    public function geoTaggedImages() {
+        return $this->hasMany(GeottaggedImage::class, 'ltp_application_id', 'id');
     }
 }

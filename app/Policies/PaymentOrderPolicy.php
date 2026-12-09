@@ -13,6 +13,7 @@ class PaymentOrderPolicy
      */
     public function viewAny(User $user): bool
     {
+        return true;
         return in_array('PAYMENT_ORDERS_INDEX', $user->getUserPermissions());
     }
 
@@ -25,11 +26,11 @@ class PaymentOrderPolicy
     }
 
     /**
-     * Determine whether the user can view the model.
+     * Determine whether the user can view the model. 
      */
     public function view(User $user, PaymentOrder $paymentOrder): bool
     {
-        return $user->id == $paymentOrder->ltpApplication->permittee->user_id || in_array('PAYMENT_ORDERS_INDEX', $user->getUserPermissions());
+        return $user->id == $paymentOrder->ltpApplication->permittee->user_id || $user->isInternal();
     }
 
     /**
@@ -74,7 +75,7 @@ class PaymentOrderPolicy
 
     public function approverSign(User $user, PaymentOrder $paymentOrder): bool
     {
-        return $paymentOrder->prepared_signed != null && $user->id == $paymentOrder->approved_by && in_array($paymentOrder->approved_signed, [null]) ;
+        return !in_array($paymentOrder->prepared_signed, [null, false]) && $user->id == $paymentOrder->approved_by && in_array($paymentOrder->approved_signed, [null, false]) ;
     }
 
     public function oopApproverSign(User $user, PaymentOrder $paymentOrder): bool
@@ -104,7 +105,17 @@ class PaymentOrderPolicy
 
     public function downloadSignedOrder(User $user, PaymentOrder $paymentOrder): bool
     {
-        return $paymentOrder->prepared_signed && $paymentOrder->approved_signed && in_array('PAYMENT_ORDERS_INDEX', $user->getUserPermissions()) && $paymentOrder->document;
+        return $paymentOrder->prepared_signed && $paymentOrder->approved_signed && in_array('PAYMENT_ORDERS_INDEX', $user->getUserPermissions());
+    }
+
+    public function viewSignedBillingStatement(User $user, PaymentOrder $paymentOrder): bool
+    {
+        return $paymentOrder->prepared_signed && $paymentOrder->approved_signed && in_array('PAYMENT_ORDERS_INDEX', $user->getUserPermissions());
+    }
+
+    public function viewSignedOop(User $user, PaymentOrder $paymentOrder): bool
+    {
+        return $paymentOrder->prepared_signed && $paymentOrder->approved_signed && $paymentOrder->oop_approved_signed && in_array('PAYMENT_ORDERS_INDEX', $user->getUserPermissions());
     }
 
     public function uploadSignedOrder(User $user, PaymentOrder $paymentOrder): bool

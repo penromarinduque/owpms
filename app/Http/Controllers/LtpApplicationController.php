@@ -7,6 +7,7 @@ use App\Models\Permittee;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Crypt;
 use App\Helpers\ApplicationHelper;
+use App\Models\Counter;
 use App\Models\LtpApplicationProgress;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -41,7 +42,11 @@ class LtpApplicationController extends Controller
         $ltp_application_query = LtpApplication::query();
         $ltp_application_query->with(['permittee']);
         $sort_by = $request->has('sort_by') && $request->sort_by != null ? $request->sort_by : 'created_at';
-        $sort_order = $request->has('sort_order') && $request->sort_order != null ? $request->sort_order : 'desc';
+        $sort_order = $request->has('sort_order') && $request->sort_order != null ? $request->sort_order : 'asc';
+
+        $permittees = Permittee::query()->with([
+            'user.personalInfo'
+        ])->whereHas('ltpApplcitions')->get();
 
         $this->checkIndexAuthorization($category);
 
@@ -51,7 +56,13 @@ class LtpApplicationController extends Controller
             ]);
         }
 
-        if(in_array('LTP_APPLICATION_INSPECT', auth()->user()->getUserPermissions()) )
+        if($request->has('permittee')) {
+            $ltp_application_query->where([
+                ['permittee_id', '=', $request->permittee]
+            ]);
+        }
+
+        if(in_array('LTP_APPLICATION_INSPECT', auth()->user()->getUserPermissions()) && !in_array($category, ['approved', 'released', 'expired'])) 
         {
             $ltp_application_query->where(function ($query) {
                 $query->where('io_user_id', Auth::user()->id)
@@ -74,8 +85,9 @@ class LtpApplicationController extends Controller
             '_helper' => $_helper,
             '_ltp_application' => new LtpApplication,
             'title' => 'LTP Applications',
-            "ltp_applications" => $ltp_applications->orderBy($sort_by, $sort_order)->paginate(50),
-            "_ltp_requirement" => $_ltp_requirement
+            "ltp_applications" => $ltp_applications->orderBy($sort_by, $sort_order)->paginate(20),
+            "_ltp_requirement" => $_ltp_requirement,
+            "permittees" => $permittees,
         ]);
     }
 
@@ -291,8 +303,8 @@ class LtpApplicationController extends Controller
         return DB::transaction(function () use ($ltp_application, $request) {
             $year = date('Y');  
             $latest = LtpPermit::whereYear('created_at', $year)->orderBy('no', 'DESC')->first();
-            $no = $latest ? $latest->no + 1 : 1;
-            $permit_no = $year."-".str_pad($no, 5, '0', STR_PAD_LEFT);
+            $no = $latest ? $latest->no + 1 : Counter::where("year", $year)->first()->ltp;
+            $permit_no = $year."-".str_pad($no, 4, '0', STR_PAD_LEFT);
             LtpPermit::create([
                 'ltp_application_id' => $ltp_application->id,
                 'permit_number' => $permit_no,
@@ -303,9 +315,9 @@ class LtpApplicationController extends Controller
                 'approver_designation' => $request->input('approver_designation')
             ]);
 
-            $ltp_application->transport_date = $request->input('transport_date');
-            $ltp_application->save();
-    
+            // $ltp_application->transport_date = $request->input('transport_date');
+            // $ltp_application->save();
+
             Notification::send($ltp_application->permittee->user, new LtpPermitCreated($ltp_application));
 
             return redirect()->back()->with('success', 'Successfully created permit.');
@@ -340,6 +352,7 @@ class LtpApplicationController extends Controller
             // 'chief_rps.not_in' => 'Chief RPS must be different from Approver and Chief TSD.',
         ]);
 
+
         Gate::authorize('updateLtp', $ltp_application);
         
         return DB::transaction(function () use ($ltp_application, $request) {
@@ -354,8 +367,8 @@ class LtpApplicationController extends Controller
                 'approver_designation' => $request->input('approver_designation')
             ]);
 
-            $ltp_application->transport_date = $request->input('transport_date');
-            $ltp_application->save();   
+            // $ltp_application->transport_date = $request->input('transport_date');
+            // $ltp_application->save();   
     
             // Notification::send($ltp_application->permittee->user, new LtpPermitCreated($ltp_application));
 
@@ -378,6 +391,9 @@ class LtpApplicationController extends Controller
                 'status' => LtpApplication::STATUS_RELEASED,
                 'description' => 'LTP has been released by ' . Auth::user()->personalInfo->getFullNameAttribute()
             ]);
+
+            $ltp_application->permit->released_date = now();
+            $ltp_application->permit->save();
 
             $permit = $ltp_application->permit;
 
@@ -431,5 +447,120 @@ class LtpApplicationController extends Controller
         Gate::authorize('downloadLtp', $ltp_application);
         $file = Storage::get('ltps/' . $ltp_application->permit->permit_number . '.pdf');
         return response($file)->header('Content-Type', 'application/pdf');
+    }
+
+    public function bulkAccept(Request $request) 
+    {   
+        Gate::authorize('bulkAccept', LtpApplication::class);
+
+        $ids = explode(",", $request->input('ids'));
+
+        if (empty($ids)) { 
+            return redirect()->back()->with('error', 'No applications selected.');
+        }
+
+        $applications = LtpApplication::with('permittee.user')
+            ->whereIn('id', $ids)
+            ->get();
+
+        $currentUser = Auth::user();
+        $userName = $currentUser->personalInfo->getFullNameAttribute();
+        
+        $progressRecords = [];
+        $notificationsToQueue = [];
+
+        DB::transaction(function () use ($applications, $currentUser, $userName, $progressRecords, $notificationsToQueue) {
+            foreach ($applications as $application) {
+                
+                if (Gate::allows('accept', $application)) {
+                    
+                    $application->application_status = LtpApplication::STATUS_ACCEPTED;
+                    $application->save();
+
+                    $progressRecords[] = [
+                        'ltp_application_id' => $application->id,
+                        'user_id'            => $currentUser->id,
+                        'status'             => LtpApplicationProgress::STATUS_ACCEPTED,
+                        'description'        => "LTP Application has been accepted by {$userName}",
+                        'created_at'         => now(),
+                        'updated_at'         => now(),
+                    ];
+
+                    if ($application->permittee?->user) {
+                        $notificationsToQueue[] = [
+                            'user'        => $application->permittee->user,
+                            'application' => $application,
+                        ];
+                    }
+                }
+            }
+
+            if (!empty($progressRecords)) {
+                LtpApplicationProgress::insert($progressRecords);
+            }
+        });
+
+        foreach ($notificationsToQueue as $item) {
+            Notification::send($item['user'], new LtpApplicationAccepted($item['application']));
+        }
+
+        return redirect()->back()->with('success', 'Successfully accepted selected applications.');
+    }
+
+    public function acceptAll(Request $request) 
+    {
+        Gate::authorize('bulkAccept', LtpApplication::class);
+
+        $ltpApplications = LtpApplication::with('permittee.user')
+            ->where('application_status', LtpApplication::STATUS_REVIEWED)
+            ->get();
+
+        if ($ltpApplications->isEmpty()) {
+            return redirect()->back()->with('error', 'No reviewed applications found to accept.');
+        }
+
+        $currentUser = Auth::user();
+        $userName = $currentUser->personalInfo->getFullNameAttribute();
+
+        $acceptedIds = [];
+        $progressRecords = [];
+        $notificationsToQueue = [];
+
+        DB::transaction(function () use ($ltpApplications, $currentUser, $userName, $acceptedIds, $progressRecords, $notificationsToQueue) {
+            foreach ($ltpApplications as $application) {
+                if (Gate::allows('accept', $application)) {
+                    $acceptedIds[] = $application->id;
+
+                    $progressRecords[] = [
+                        'ltp_application_id' => $application->id,
+                        'user_id'            => $currentUser->id,
+                        'status'             => LtpApplicationProgress::STATUS_ACCEPTED,
+                        'description'        => "LTP Application has been accepted by {$userName}",
+                        'created_at'         => now(),
+                        'updated_at'         => now(),
+                    ];
+
+                    if ($application->permittee?->user) {
+                        $notificationsToQueue[] = [
+                            'user'        => $application->permittee->user,
+                            'application' => $application,
+                        ];
+                    }
+                }
+            }
+
+            if (!empty($acceptedIds)) {
+                LtpApplication::whereIn('id', $acceptedIds)
+                    ->update(['application_status' => LtpApplication::STATUS_ACCEPTED]);
+
+                LtpApplicationProgress::insert($progressRecords);
+            }
+        });
+
+        foreach ($notificationsToQueue as $item) {
+            Notification::send($item['user'], new LtpApplicationAccepted($item['application']));
+        }
+
+        return redirect()->back()->with('success', 'Successfully accepted all applications.');
     }
 }

@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\ElectronicSigratureTrait;
 use App\Helpers\ApplicationHelper;
 use App\Models\LtpApplication;
 use App\Models\LtpApplicationProgress;
@@ -26,6 +27,8 @@ use Spatie\LaravelPdf\Facades\Pdf;
 
 class InspectionController extends Controller
 {
+    use ElectronicSigratureTrait;
+
     public function index(string $ltp_application_id) {
         $_helper = new ApplicationHelper();
         $ltp_application = LtpApplication::find(Crypt::decryptString($ltp_application_id));
@@ -59,7 +62,7 @@ class InspectionController extends Controller
 
         $validator = Validator::make($request->all(), [
             'photos' => 'required|array',
-            'photos.*' => 'required|mimes:jpg,jpeg,png|max:1024'
+            'photos.*' => 'required|mimes:jpg,jpeg,png|max:10240'
         ], [
             'photos.required' => 'Please upload at least one photo.',
             'photos.*.required' => 'Each photo is required.',
@@ -352,15 +355,17 @@ class InspectionController extends Controller
 
         $inspection_report = InspectionReport::where(['ltp_application_id' => $ltp_application_id])->first();
 
-        if(
-            $inspection_report 
-            && Storage::exists('inspection_report/'.$inspection_report->id.'.pdf')
+        if($inspection_report && $inspection_report->permittee_signed && $inspection_report->inspector_signed && $inspection_report->approver_signed
         // && ($inspection_report->permittee_signed || $inspection_report->inspector_signed || $inspection_report->approver_signed)
         ) {
-            return Storage::response('inspection_report/'.$inspection_report->id.'.pdf', 'Inspection Report.pdf', [
-                'Content-Type' => 'application/pdf',
-                'Content-Disposition' => 'inline; filename="Inspection Report.pdf"'
-            ]);
+            // return Storage::response('inspection_report/'.$inspection_report->id.'.pdf', 'Inspection Report.pdf', [
+            //     'Content-Type' => 'application/pdf',
+            //     'Content-Disposition' => 'inline; filename="Inspection Report.pdf"'
+            // ]);
+            return redirect(route("inspection.viewInspectionReport", [
+                'ltp_application_id' => Crypt::encryptString($ltp_application_id),
+                'id' => Crypt::encryptString($inspection_report->id)
+            ]));
         }
 
         if ($inspection_report) {
@@ -513,5 +518,74 @@ class InspectionController extends Controller
         Gate::authorize('downloadDocument', $inspectionReport);
 
         return Storage::response('inspection_report/' . $id . '.' . 'pdf', 'Inspection Report.pdf');
+    }
+
+    public function viewInspectionReport(Request $request, $ltp_application_id, $id) {
+        $inspection_report = InspectionReport::find(Crypt::decryptString($id));
+        $permitteeSignUrl = null;
+        $inspectorSignUrl = null;
+        $approverSignUrl = null;
+
+        $geoTaggedImages = $inspection_report->ltpApplication->geoTaggedImages;
+        $imageUrls = $geoTaggedImages->isNotEmpty() ? $geoTaggedImages->map(function ($image) {
+            return Storage::disk('s3')->temporaryUrl($image->image_url, now()->addMinutes(30));
+        })->toArray() : [];
+
+
+        if($inspection_report->permittee_signed) {
+            $permitteeSignUrl = $this->getElectronicSignature(
+                $inspection_report->permittee->personalInfo->first_name . " " . $inspection_report->permittee->personalInfo->middle_name . " " . $inspection_report->permittee->personalInfo->last_name,
+                "Permittee",
+                Storage::disk('s3')->temporaryUrl("signatures/" . $inspection_report->permittee->getSignature()->signature, now()->addMinutes(30)),
+                "Inspection Report for LTP Application #" . $inspection_report->ltpApplication->application_no,
+                "8",
+                $inspection_report->id,
+                $inspection_report->permittee->id,
+                null
+            );
+        }
+        if($inspection_report->inspector_signed) {
+            $inspectorSignUrl = $this->getElectronicSignature(
+                $inspection_report->inspector->personalInfo->first_name . " " . $inspection_report->inspector->personalInfo->middle_name . " " . $inspection_report->inspector->personalInfo->last_name,
+                $inspection_report->inspector->empPosition->position,
+                Storage::disk('s3')->temporaryUrl("signatures/" . $inspection_report->inspector->getSignature()->signature, now()->addMinutes(30)),
+                "Inspection Report for LTP Application #" . $inspection_report->ltpApplication->application_no,
+                "8",
+                $inspection_report->id,
+                $inspection_report->inspector->id,  
+                null
+            );
+        }
+        if($inspection_report->approver_signed) {
+            $approverSignUrl = $this->getElectronicSignature(
+                $inspection_report->approver->personalInfo->first_name . " " . $inspection_report->approver->personalInfo->middle_name . " " . $inspection_report->approver->personalInfo->last_name,
+                $inspection_report->approver->empPosition->position,
+                Storage::disk('s3')->temporaryUrl("signatures/" . $inspection_report->approver->getSignature()->signature, now()->addMinutes(30)),
+                "Inspection Report for LTP Application #" . $inspection_report->ltpApplication->application_no,
+                "8",
+                $inspection_report->id,
+                $inspection_report->approver->id,
+                null
+            );
+        }
+        $pdf = Pdf::view('pdfs.inspection-report', [
+                "ltp_application" => $inspection_report->ltpApplication,
+                "inspection_report" => $inspection_report,
+                "permitteeUrl" => $permitteeSignUrl ? "data:image/png;base64," . base64_encode($permitteeSignUrl->body()) : null,
+                "inspectorUrl" => $inspectorSignUrl ? "data:image/png;base64," . base64_encode($inspectorSignUrl->body()) : null,
+                "approverUrl" =>  $approverSignUrl ? "data:image/png;base64," . base64_encode($approverSignUrl->body()) : null,
+                "imageUrls" => $imageUrls
+            ])
+            ->waitUntilReady()
+            ->paperSize(8.5, 13, 'in')
+            // ->header
+            ->headerView('pdfs.header')
+            ->footerView('pdfs.footer')
+            ->margins(1.3, 0.5, 1.3, 0.5, Unit::Inch);
+ 
+        $pdf->disk("s3")
+            ->save("inspection_report/" . $inspection_report->id . ".pdf");
+
+        return $pdf;
     }
 }

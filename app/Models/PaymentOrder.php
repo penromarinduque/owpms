@@ -29,7 +29,8 @@ class PaymentOrder extends Model implements Auditable
     const STATUS_CANCELLED = 'cancelled';
 
     protected $casts = [
-        'issued_date' => 'datetime'
+        'issued_date' => 'datetime',
+        'payment_date' => 'datetime',
     ];
 
 
@@ -59,33 +60,80 @@ class PaymentOrder extends Model implements Auditable
 
     public function scopePendingOopSignaturesFor($query, $userId)
     {
+        $query->with(['ltpApplication.permittee.user.personalInfo', 'preparedBy.personalInfo', 'approvedBy.personalInfo']);
+        return $query->where(function ($q) use ($userId) {
+            $q->where('oop_approved_by', $userId)
+            ->whereNotNull('prepared_signed')
+            ->whereNotNull('approved_signed')
+            ->whereNotNull('serial_number')
+            ->where(function ($q)  {
+                $q->whereNull('oop_approved_signed');
+            });
+        });
+    }
+
+    public function scopeSignedPaymentOrderFor($query, $userId)
+    {
         return $query->where(function ($q) use ($userId) {
             $q->whereNotNull('prepared_signed')
             ->whereNotNull('approved_signed')
             ->whereNotNull('serial_number')
             ->where('oop_approved_by', $userId)
-            ->where(function ($q)  {
-                $q->whereNull('oop_approved_signed')
-                ->orWhere('oop_approved_signed', false);
-            });
+            ->whereNotNull('oop_approved_signed');
         });
     }
 
+
     public function scopePendingBillingStatementSignaturesFor($query, $userId)
     {
+
         return $query->where(function ($q) use ($userId) {
-            // Preparer: Hasn't signed yet (null or false)
+            $q->where('approved_by', $userId)
+            ->whereNotNull('prepared_signed')
+            ->whereNull('approved_signed');
+        })
+        ->orWhere(function ($q) use ($userId) {
+            $q->where('prepared_by', $userId)
+            ->whereNull('prepared_signed');
+        });
+
+        // $query->where(function ($q) use ($userId) {
+        //     $q->where('approved_by', $userId)
+        //     ->whereNotNull('prepared_signed')
+        //     ->whereNull('approved_signed');
+        // });
+
+        // return $query->where(function ($q) use ($userId) {
+        //     // Preparer: Hasn't signed yet (null or false)
+        //     $q->where('prepared_by', $userId)
+        //     ->where(function ($subQ) {
+        //         $subQ->whereNull('prepared_signed')
+        //             ->orWhere('prepared_signed', false);
+        //     });
+        // })->orWhere(function ($q) use ($userId) {
+        //     // Approver: Only if preparer has signed (true), but approver hasn't signed yet
+        //     $q->where('approved_by', $userId)
+        //     ->where(function ($subQ) {
+        //          $subQ->whereNull('approved_signed')
+        //             ->orWhere('approved_signed', false);
+        //     })
+        //     ->whereNotNull('prepared_signed');
+        // });
+    }
+
+    public function scopeSignedBillingStatementFor($query, $userId)
+    {
+        return $query->where(function ($q) use ($userId) {
+            // Preparer: Has signed (true)
             $q->where('prepared_by', $userId)
             ->where(function ($subQ) {
-                $subQ->whereNull('prepared_signed')
-                    ->orWhere('prepared_signed', false);
+                $subQ->whereNotNull('prepared_signed');
             });
         })->orWhere(function ($q) use ($userId) {
             // Approver: Only if preparer has signed (true), but approver hasn't signed yet
             $q->where('approved_by', $userId)
             ->where(function ($subQ) {
-                 $subQ->whereNull('approved_signed')
-                    ->orWhere('approved_signed', false);
+                 $subQ->whereNotNull('approved_signed');
             })
             ->whereNotNull('prepared_signed');
         });

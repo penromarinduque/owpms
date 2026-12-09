@@ -298,17 +298,28 @@ class PermitteeController extends Controller
             $wcp->date_of_issue = $request->input('date_of_issue_wcp');
             $wcp->save();
 
-            if($request->hasFile('wcp_document')) {
-                $path = $request->file('wcp_document')->storeAs('wcp', $wcp->id .'.'. $request->file('wcp_document')->getClientOriginalExtension());
-                $wcp->document = $path;
-                $wcp->save();
-            }
+            if ($request->hasFile('wcp_document')) {
+            // Specify 's3' as the disk and optionally set visibility to 'public' or 'private'
+            $path = $request->file('wcp_document')->storeAs(
+                'wcp', 
+                $wcp->id . '.' . $request->file('wcp_document')->getClientOriginalExtension(), 
+                's3'
+            );
+            
+            $wcp->document = $path;
+            $wcp->save();
+        }
 
-            if($request->hasFile('wfp_document')) {
-                $path = $request->file('wfp_document')->storeAs('wfp', $wfp->id .'.'. $request->file('wfp_document')->getClientOriginalExtension());
-                $wfp->document = $path;
-                $wfp->save();
-            }
+        if ($request->hasFile('wfp_document')) {
+            $path = $request->file('wfp_document')->storeAs(
+                'wfp', 
+                $wfp->id . '.' . $request->file('wfp_document')->getClientOriginalExtension(), 
+                's3'
+            );
+            
+            $wfp->document = $path;
+            $wfp->save();
+        }
 
             return Redirect::route('permittees.index')->with('success', 'Successfully saved!');
         });
@@ -370,13 +381,16 @@ class PermitteeController extends Controller
         ]);
     }
 
-    public function viewPermit(string $id){
-        
+    public function viewPermit(string $id) {
         $permit_id = Crypt::decryptString($id);
         $permittee = Permittee::find($permit_id);
 
         // $path = storage_path('app/private/' . $permittee->document);
+        return Storage::response($permittee->document, $permittee->permit_number.'.pdf', [
+            'Content-Type' => 'application/pdf',
+        ]);
         $path = Storage::disk('s3')->temporaryUrl($permittee->document, now()->addMinutes(30));
+        // return response()->file(Storage::disk('s3')->path($permittee->document));
         return response()->file($path);
     }
 }

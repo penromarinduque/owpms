@@ -15,9 +15,13 @@ class LtpPermit extends Model implements Auditable
 
     protected $guarded = [];
 
+    protected $casts = [
+        'released_date' => 'datetime',
+        'approved_at' => 'datetime',
+    ];
 
-    public function scopePendingSignaturesFor($query, $userId)
-    {
+
+    public function scopePendingSignaturesFor($query, $userId) {
         return $query->where(function ($q) use ($userId) {
             $q->where(function($sub) use ($userId) {
                 $sub->where('chief_tsd', $userId)
@@ -33,6 +37,23 @@ class LtpPermit extends Model implements Auditable
                         ->orWhereNull('penro_signed');
                     })
                     ->where('chief_tsd_signed', true);
+            });
+        });
+    }
+
+    public function scopeSignedDocsFor($query, $userId) {
+        return $query->where(function ($q) use ($userId) {
+            $q->where(function($sub) use ($userId) {
+                $sub->where('chief_tsd', $userId)
+                    ->where(function ($q) {
+                        $q->where('chief_tsd_signed', true);
+                    });
+            })
+            ->orWhere(function($sub) use ($userId) {
+                $sub->where('penro', $userId)
+                    ->where(function ($q) {
+                        $q->where('penro_signed', true);
+                    });
             });
         });
     }

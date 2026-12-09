@@ -9,7 +9,7 @@ active
 @endsection
 
 @section('content')
-<div class="container-fluid px-4">
+<div class="container-fluid px-0">
     <h1 class="mt-4">{{$title}}</h1>
     <ol class="breadcrumb mb-4">
         <li class="breadcrumb-item"><a href="{{ route('dashboard.index') }}">Dashboard</a></li>
@@ -26,15 +26,33 @@ active
             Edit Application
         </div>
         <div class="card-body">
+            @if(session('error'))
+                <div class="alert alert-danger" role="alert">{{ session('error') }}</div>
+            @endif
+            @if($errors->any())
+                <div class="alert alert-danger" role="alert"><ul class="mb-0">
+                    @foreach($errors->all() as $message)<li>{{ $message }}</li>@endforeach
+                </ul></div>
+            @endif
+
             <form action="{{ route('myapplication.update', $ltp_application->id) }}" method="POST" id="editForm">
                 @csrf
                 @method('PATCH')
                 <div class="row mb-2">
                     <div class="col-md-7">
                         <div class="form-group mb-2">
-                            <label>Date of Application [on or before] <span class="text-danger">*</span>:</label>
-                            <input type="date" name="transport_date" id="transport_date" class="form-control" value="{{ $ltp_application->transport_date->format('Y-m-d') }}"  onchange="addOneMonth('transport_date', 'validity_result');" required>
-                            <h5 class="mt-2" id="validity"><span id="validity_label">Validity:</span> <span id="validity_result"></span></h5>
+
+                            <label>Date of Application <span class="text-danger">*</span>:</label>
+                            <input type="text" id="application_date" class="form-control" value="{{ $ltp_application->application_date?->format('M j, Y') ?? 'Not specified' }}" readonly aria-describedby="application_date_help">
+                            <small id="application_date_help" class="text-muted">The filing date is recorded automatically. Choose your transport date below.</small>
+                            {{-- <h5 class="mt-2" id="validity"><span id="validity_label">Validity:</span> <span id="validity_result"></span></h5> --}}
+                            <h5 class="mt-2" id="validity">Validity: <span id="validity_result">{{ $ltp_application->transport_date?->copy()->addMonthNoOverflow()->format('M j, Y') ?? 'Select a transport date' }}</span></h5>
+                        </div>
+                    </div>
+                    <div class="col-md-7 mb-2">
+                        <div class="form-group">
+                            <label>Date of Transport <span class="text-danger">*</span>:</label>
+                            <input type="date" name="transport_date" id="transport_date" class="form-control" min="{{ date('Y-m-d') }}"  value="{{ old('transport_date', $ltp_application->transport_date?->format('Y-m-d')) }}" required>
                         </div>
                     </div>
                     {{-- <div class="col-md-7">
@@ -62,7 +80,7 @@ active
                     </div>
                     <div class="col-md-7">
                         <label>Nature of Species <span class="text-danger">*</span>:</label>
-                        <select name="specie_nature_id" id="purpose" class="form-select mb-2" required >
+                        <select name="specie_nature_id" id="specie_nature_id" class="form-select mb-2" required >
                             <option value="" selected disabled>Select Nature of Species</option>
                             @foreach($specie_natures as $nature)
                                 <option value="{{ $nature->id }}" {{ old('specie_nature_id') && old('specie_nature_id') == $nature->id ? 'selected' : ($ltp_application->specie_nature_id == $nature->id ? 'selected' : '')}}>{{ $nature->name }}</option>
@@ -72,14 +90,42 @@ active
                             <span class="text-danger">{{ $message }}</span>
                         @enderror
                     </div>
-                    <div class="col-md-7" id="destination_div">
+                    <div class="col-md-7 mb-2" id="destination_div">
                         <label>Destination <span class="text-danger">*</span>:</label>
-                        <select name="destination" id="destination" class="form-select mb-2 select-2" >
+                        <select  name="destination" id="destination" class="form-select mb-2 select2" >
                             <option value="" selected disabled>Select Destination</option>
                             @foreach($provinces as $province)
                                 <option value="{{ $province->id }}" {{ old('destination') && old('destination') == $province->id ? 'selected' : ($ltp_application->destination == $province->id ? 'selected' : '')}}>{{ $province->province_name }}, {{ $province->region->region_name }}</option>
                             @endforeach
                         </select>
+                    </div>
+                    <div class="col-md-7" id="export_destination_div">
+                        @php
+                            $selectedExportCity = \App\Models\City::find(old('destination_city', $ltp_application->export_destination));
+                            $selectedExportCountry = old('destination_country', $selectedExportCity?->country);
+                        @endphp
+                        <label>Export Destination <span class="text-danger">*</span>:</label>
+                        <div class="row">
+                            <div class="col-6 mb-2">
+                                <select name="destination_country" id="export_destination_country" class="form-select mb-2 select2">
+                                    <option value="" selected disabled>Select Country</option>
+                                    @foreach($countries as $country)
+                                        <option value="{{ $country->country }}" @selected($selectedExportCountry === $country->country)>{{ $country->country }}</option>
+                                    @endforeach
+                                </select>
+                            </div>
+                            <div class="col-6 mb-2">
+                                <select name="destination_city" id="export_destination_city" class="form-select mb-2">
+                                    <option value="" disabled @selected(!$selectedExportCity)>Select City</option>
+                                    @if($selectedExportCity)
+                                        <option value="{{ $selectedExportCity->id }}" selected>{{ $selectedExportCity->city }}, {{ $selectedExportCity->admin_name }}</option>
+                                    @endif
+                                </select>
+                            </div>
+                        </div>
+                        @error('destination_city')
+                            <span class="text-danger">{{ $message }}</span>
+                        @enderror
                     </div>
                 </div>
                 <div class="row mb-4">
@@ -102,44 +148,46 @@ active
                 </div>
                 <div class="row ">
                     <div class="col-md-10">
-                        <table id="dataTable" class="table table-sm table-striped table-bordered">
-                            <thead>
-                                <tr>
-                                    <th class="text-center">No.</th>
-                                    <th class="text-center">Common Name</th>
-                                    <th class="text-center">Scientific Name</th>
-                                    <th class="text-center">Family Name</th>
-                                    <th class="text-center">Conservation Status</th>
-                                    <th class="text-center" width="8%">Quantity</th>
-                                    <th class="text-center">Action</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                @foreach ($ltp_application_species as $key => $species)
-                                    <tr id="row_{{$species->specie->id}}">
-                                        <td align="center">{{ $key+1 }}</td>
-                                        <td align="center">{{ $species->specie->local_name }}</td>
-                                        <td align="center"><i>{{ $species->specie->specie_name }}</i></td>
-                                        <td align="center">{{ $species->specie->family->family }}</td>
-                                        <td align="center" style="text-transform: capitalize">{{ $species->specie->conservation_status }}</td>
-                                        <td align="center">
-                                            <input type="hidden" name="specie_id[]" id="specie_id" value="{{ $species->specie->id }}" />
-                                            <input type="number" name="quantity[]" id="quantity" class="form-control text-center quantity" onkeyup="updateDynamicSum('quantity', 'txt_total');" placeholder="Quantity"  value="{{ $species->quantity }}" required />
-                                        </td>
-                                        <td align="center">
-                                            <a href="#" class="btn btn-sm mx-1" onclick="removeAdded({{ $species->specie->id }}, 'row_');"><i class="fas fa-trash text-danger"></i></a>
-                                        </td>
+                        <div class="table-responsive">
+                            <table id="dataTable" class="table table-sm table-striped table-bordered">
+                                <thead>
+                                    <tr>
+                                        <th class="text-center">No.</th>
+                                        <th class="text-center">Common Name</th>
+                                        <th class="text-center">Scientific Name</th>
+                                        <th class="text-center">Family Name</th>
+                                        <th class="text-center">Conservation Status</th>
+                                        <th class="text-center" width="100px">Quantity</th>
+                                        <th class="text-center">Action</th>
                                     </tr>
-                                @endforeach
-                            </tbody>
-                            <tfoot>
-                                <tr>
-                                    <td colspan="4" align="right"><b>TOTAL</b></td>
-                                    <td align="center"><b><span id="txt_total"></span></b></td>
-                                    <td></td>
-                                </tr>
-                            </tfoot>
-                        </table>
+                                </thead>
+                                <tbody>
+                                    @foreach ($ltp_application_species as $key => $species)
+                                        <tr id="row_{{$species->specie->id}}">
+                                            <td align="center">{{ $key+1 }}</td>
+                                            <td align="center">{{ $species->specie->local_name }}</td>
+                                            <td align="center"><i>{{ $species->specie->specie_name }}</i></td>
+                                            <td align="center">{{ $species->specie->family->family }}</td>
+                                            <td align="center" style="text-transform: capitalize">{{ $species->specie->conservation_status }}</td>
+                                            <td align="center">
+                                                <input type="hidden" name="specie_id[]" id="specie_id" value="{{ $species->specie->id }}" />
+                                                <input type="number" style="width: 100px" name="quantity[]" min="1" id="quantity" class="form-control text-center quantity" onkeyup="updateDynamicSum('quantity', 'txt_total');" placeholder="Quantity"  value="{{ $species->quantity }}" required />
+                                            </td>
+                                            <td align="center">
+                                                <a href="#" class="btn btn-sm mx-1" onclick="removeAdded({{ $species->specie->id }}, 'row_');"><i class="fas fa-trash text-danger"></i></a>
+                                            </td>
+                                        </tr>
+                                    @endforeach
+                                </tbody>
+                                <tfoot>
+                                    <tr>
+                                        <td colspan="4" align="right"><b>TOTAL</b></td>
+                                        <td align="center"><b><span id="txt_total"></span></b></td>
+                                        <td></td>
+                                    </tr>
+                                </tfoot>
+                            </table>
+                        </div>
                     </div>
                 </div>
                 <div class="float-end mt-4">
@@ -152,10 +200,12 @@ active
 @endsection
 
 @section('script-extra')
+@include('components.application-validity-script')
 <script type="text/javascript">
     // Function to calculate and update the sum
     let rowNumber = 1;
     $(document).ready(function() {
+        $("#export_destination_country").select2();
         $(".specieSelect").select2({
             templateResult : function(data) {
                 const specie = $(data.element).data('object');
@@ -196,16 +246,33 @@ active
             }
         });
 
-        $("#purpose").change();
-        updateDynamicSum('quantity', 'txt_total');
-        addOneMonth('transport_date', 'validity_result');
-        $("#transport_date").change(function() {
-            if(!$("#transport_date").val()) {
-                $("#validity").hide();
-                return;
+        $("#export_destination_country").select2();
+
+        $("#export_destination_city").select2({
+            placeholder: "Select City",
+            allowClear: true,
+            width: '100%',
+            ajax: {
+                url: "{{ route('city.ajaxGetByCountry') }}", // Adjust to your base route name
+                dataType: 'json',
+                data: function (params) {
+                    return {
+                        search: params.term, // User search term
+                        country: $("#export_destination_country").val() // Dynamic JavaScript value sent on request
+                    };
+                },
+                processResults: function (data) {
+                    return {
+                        results: data
+                    };
+                }
             }
-            $("#validity").show();
-            addOneMonth('transport_date', 'validity_result');
+        });
+
+        onPurposeChange({target: document.getElementById('purpose')});
+        updateDynamicSum('quantity', 'txt_total');
+        $("#export_destination_country").on('change', function () {
+            $("#export_destination_city").val(null).trigger('change');
         });
 
         $("#destination").select2();
@@ -248,7 +315,7 @@ active
                 <td align="center">${specie.conservation_status.toUpperCase()}</td>
                 <td align="center">
                     <input type="hidden" name="specie_id[]" id="specie_id" value="${specie.id}" />
-                    <input type="number" name="quantity[]" id="quantity" class="form-control text-center quantity" onkeyup="updateDynamicSum('quantity', 'txt_total');" placeholder="Quantity"  required />
+                    <input type="number" style="width: 100px" min="1" name="quantity[]" id="quantity" class="form-control text-center quantity" onkeyup="updateDynamicSum('quantity', 'txt_total');" placeholder="Quantity"  required />
                 </td>
                 <td align="center">
                     <a href="#" class="btn btn-sm mx-1" onclick="removeAdded(${specie.id}, 'row_');"><i class="fas fa-trash text-danger"></i></a>
@@ -281,13 +348,13 @@ active
 
     function onPurposeChange(e) {
         const purpose = e.target.value;
-        if(['local sale', 'export'].includes(purpose)) {
-            $("#destination_div").show();
-            $("#destination").val(purpose == 'local sale' ? '' : '1').trigger('change');
-        }
-        else {
-            $("#destination_div").hide();
-        }
+        const isExport = purpose === 'export';
+        const isLocal = purpose === 'local sale';
+        $("#destination_div").toggle(isLocal);
+        $("#destination").prop('disabled', !isLocal).prop('required', isLocal);
+        $("#export_destination_div").toggle(isExport);
+        $("#export_destination_country, #export_destination_city")
+            .prop('disabled', !isExport).prop('required', isExport);
     }
 
 </script>

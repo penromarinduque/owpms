@@ -5,7 +5,7 @@ My Applications
 @endsection
 
 @section('content') 
-<div class="container-fluid px-4">
+<div class="container-fluid px-0">
     <h1 class="mt-4">{{$title}}</h1>
 
     <ol class="breadcrumb mb-4">
@@ -35,8 +35,20 @@ My Applications
                     <li><a class="dropdown-item me-2 @cannot('submit', $ltp_application) disabled @endcannot"  href="#" onclick="showSubmitApplicationModal('{{ route('myapplication.submit', Crypt::encryptString($ltp_application->id)) }}')"><i class="fas fa-upload me-1"></i> Submit Application</a></li>
                 @endif
                 @can('downloadLtp', $ltp_application)
-                    <li><a class="dropdown-item" href="{{ route('ltpapplication.downloadLtp', Crypt::encryptString($ltp_application->id)) }}" target="_blank"><i class="fas fa-download me-1"></i> Download Local Transport Permit</a></li>
+                    {{-- <li><a class="dropdown-item" href="{{ route('ltpapplication.downloadLtp', Crypt::encryptString($ltp_application->id)) }}" target="_blank"><i class="fas fa-download me-1"></i> Download Local Transport Permit</a></li> --}}
+                    <li><a class="dropdown-item" href="{{ route('ltps.viewSignedPermit', [ 'id' => Crypt::encryptString($ltp_application->permit->id), 'ltp_application_id' => $ltp_application->id ]) }}" target="_blank"><i class="fas fa-eye me-1"></i> View Local Transport Permit</a></li>
                 @endcan
+                @php
+                    $inspectionReport = $ltp_application->inspectionReport;
+                @endphp
+                @if ($inspectionReport && $inspectionReport->permittee_signed && $inspectionReport->inspector_signed && $inspectionReport->rps_signed && $inspectionReport->approver_signed)
+                    <li>
+                        <a href="{{ route('inspection.viewInspectionReport', [ 'id' => Crypt::encryptString($inspectionReport->id), 'ltp_application_id' => $ltp_application->id ]) }}" class="dropdown-item" target="_blank">
+                            <i class="fas fa-eye me-1"></i> View Inspection Report
+                        </a>
+                    </li>
+                @endif
+                {{-- <a href="{{ route('inspection.viewInspectionReport', [ 'id' => Crypt::encryptString($doc->id), 'ltp_application_id' => $doc->ltpApplication->id ]) }}" class="btn btn-sm btn-outline-primary" target="_blank">View Inspection Report</a> --}}
                 @if (auth()->user()->usertype == 'permittee')     
                     @if ($ltp_application->application_status == 'draft')       
                         <li>
@@ -78,12 +90,12 @@ My Applications
                             </a>
                         </li>
                     @endif
-                    @if (in_array($ltp_application->application_status, ['paid', 'approved']))
-                        <li>
+                    @if (in_array($ltp_application->application_status, ['paid', 'approved', 'released']))
+                        {{-- <li>
                             <a href="#" onclick="showUploadReceiptModal('{{ route('myapplication.uploadreceipt', Crypt::encryptString($ltp_application->id)) }}')"class="dropdown-item"  data-bs-toggle="tooltip" data-bs-title="Upload Receipt">
                                 <i class="fa-solid fa-receipt me-2"></i> Upload Receipt
                             </a>
-                        </li>
+                        </li> --}}
                         @php
                             $paymentOrder = $ltp_application->paymentOrder;
                         @endphp
@@ -117,7 +129,6 @@ My Applications
                 @endcan
             </ul>
         </div>
-        
     </div>
 
     <div class="card mb-4">
@@ -127,7 +138,7 @@ My Applications
         </div>
         <div class="card-body">
 
-            @if (auth()->user()->usertype == "permittee")
+            {{-- @if (auth()->user()->usertype == "permittee")
                 <div class="alert alert-info" role="alert">
                     <h6 class="d-flex align-items-center"><i class="fas fa-sticky-note me-2"></i> <strong>Important Notes:</strong> <span class="fw-normal ms-1">Applications can be fulfilled in two ways: a Hybrid Application and a Full Online Application.</span></h6>
                     <h6>For Full Online</h6>
@@ -140,7 +151,7 @@ My Applications
                         <li>Please submit two original copies of the application letter, WCP, WFP, and scanned requirements attached to your application for official acceptance.</li>
                     </ul>
                 </div>
-            @endif
+            @endif --}}
 
             
             <h6><i class="fas fa-id-card me-1"></i> Permittee Details</h6>
@@ -191,8 +202,12 @@ My Applications
                         <h6>{{$ltp_application->application_date->format('F d, Y')}}</h6>
                     </div>
                     <div class="col-lg-3 col-sm-6">
-                        <label>Transport Date</label>
-                        <h6>{{$ltp_application->transport_date->format('F d, Y')}}</h6>
+
+                        <!--<label>Date of Validity</label>-->
+
+
+                        <label>Validity</label>
+                        <h6>{{ $ltp_application->transport_date?->copy()->addMonthNoOverflow()->format('M j, Y') ?? 'Not specified' }}</h6>
                     </div>
                     <div class="col-lg-3 col-sm-6">
                         <label>Purpose</label>
@@ -225,33 +240,44 @@ My Applications
                 </div>
             </div>
 
-            {{-- <h6><i class="fas fa-paperclip me-2"></i>System Generated Documents</h6>
-
+            <h6><i class="fas fa-paperclip me-2"></i>System Generated & Other Documents</h6>
             <div class="bg-light p-3 rounded-2">
                 <div class="row mb-3">
                     <div class="col-lg-3 col-sm-6">
+                        <label>Request Letter</label>
+                        <h6><a class="btn btn-outline-secondary btn-sm" href="{{ route('myapplication.printRequestLetter', Crypt::encryptString($ltp_application->id)) }}" target="_blank">View Attachment</a></h6>
+                    </div> 
+                    @if (in_array($ltp_application->application_status, ['paid', 'approved', 'released', 'payment-in-process', 'inspected']))
+                    <div class="col-lg-3 col-sm-6">
                         <label>Assessment of Fees and Charges</label>
-                        <h6><a href="#" target="_blank">View Attachment</a></h6>
+                        <h6><a class="btn btn-outline-secondary btn-sm" href="{{ route('paymentorder.viewBillingStatement', Crypt::encryptString($ltp_application->paymentOrder->id)) }}" target="_blank">View Attachment</a></h6>
                     </div> 
                     <div class="col-lg-3 col-sm-6">
                         <label>Order of Payment</label>
-                        <h6><a href="#" target="_blank">View Attachment</a></h6>
+                        <h6><a class="btn btn-outline-secondary btn-sm" href="{{ route('paymentorder.viewPaymentOrder', Crypt::encryptString($ltp_application->paymentOrder->id)) }}" target="_blank">View Attachment</a></h6>
                     </div> 
+                    <div class="col-lg-3 col-sm-6">
+                        <label>Official Receipt</label>
+                        <h6><a class="btn btn-outline-secondary btn-sm" href="{{ route('paymentorder.viewreceipt', Crypt::encryptString($ltp_application->paymentOrder->id)) }}" target="_blank">View Attachment</a></h6>
+                    </div> 
+                    @endif
+                    @if (in_array($ltp_application->application_status, ['approved', 'released', 'inspected']))
                     <div class="col-lg-3 col-sm-6">
                         <label>Inspection Report</label>
-                        <h6><a href="#" target="_blank">View Attachment</a></h6>
+                        <h6><a class="btn btn-outline-secondary btn-sm" href="{{ route('inspection.viewInspectionReport', [ 'id' => Crypt::encryptString($inspectionReport->id), 'ltp_application_id' => $ltp_application->id ]) }}" target="_blank">View Attachment</a></h6>
                     </div> 
+                    @endif
+                    @can('downloadLtp', $ltp_application)
                     <div class="col-lg-3 col-sm-6">
                         <label>Local Transport Permit</label>
-                        <h6><a href="#" target="_blank">View Attachment</a></h6>
+                        <h6><a class="btn btn-outline-secondary btn-sm" href="{{ route('ltps.viewSignedPermit', [ 'id' => Crypt::encryptString($ltp_application->permit->id), 'ltp_application_id' => $ltp_application->id ]) }}" target="_blank">View Attachment</a></h6>
                     </div> 
+                    @endcan
                 </div>
-            </div> --}}
-
-            
+            </div>
         </div>
     </div>
-    @if (in_array($ltp_application->application_status, ['paid', 'approved', 'payment-in-process', 'inspected']))
+    @if (in_array($ltp_application->application_status, ['paid', 'payment-in-process']))
     <div class="card mb-4">
         <div class="card-header">
             <i class="fas fa-money-bill me-1"></i>
@@ -276,7 +302,7 @@ My Applications
                             @endif
                         </h6>
                     </div>
-                    <div class="col-lg-3 col-sm-6">
+                    {{-- <div class="col-lg-3 col-sm-6">
                         <label>Actions</label>
                         <div class="d-flex gap-1">
                             <a href="{{ route('paymentorder.view', Crypt::encryptString($ltp_application->id)) }}" class="btn btn-outline-primary" target="_blank">
@@ -286,7 +312,7 @@ My Applications
                                 <i class="fas fa-print me-1"></i> Assessment of Fees and Charges
                             </a>
                         </div>
-                    </div>
+                    </div> --}}
                 </div>
             </div>
         </div>

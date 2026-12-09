@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\ElectronicSigratureTrait;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Redirect;
@@ -19,10 +20,13 @@ use Illuminate\Contracts\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use App\Helpers\ApplicationHelper;
+use App\Models\City;
+use App\Models\PrivacyAgreement;
 use App\Models\Province;
 use App\Models\Signature;
 use App\Models\SpecieNature;
 use App\Notifications\LtpApplicationSubmitted;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
@@ -33,6 +37,8 @@ use Spatie\LaravelPdf\Facades\Pdf;
 
 class MyApplicationController extends Controller
 {
+    use ElectronicSigratureTrait;
+
     /**
      * Display a listing of the resource.
      */
@@ -60,7 +66,7 @@ class MyApplicationController extends Controller
             ])
             ->whereIn('application_status', $_helper->identifyApplicationStatusesByCategory($category))
             ->orderBy($sort_by, $sort_order)
-            ->paginate(50);
+            ->paginate(20);
         }
         else {
             $ltp_applications = $query->where([
@@ -68,7 +74,7 @@ class MyApplicationController extends Controller
                 'application_status' => $status
             ])
             ->orderBy($sort_by, $sort_order)
-            ->paginate(50);
+            ->paginate(20);
         }
 
         return view('permittee.myapplication.index', [
@@ -89,11 +95,13 @@ class MyApplicationController extends Controller
             'region'
         ])->get();
         $permittee = auth()->user()->wcp();
+        $countries = City::query()->select('country')->distinct()->get();
         return view('permittee.myapplication.draft.create', [
             'title' => 'Create New Application',
             "provinces" => $provinces,
             "specie_natures" => SpecieNature::all(),
-            "species" => $permittee->permittee_species
+            "species" => $permittee->permittee_species,
+            "countries" => $countries
         ]);
     }
 
@@ -103,16 +111,17 @@ class MyApplicationController extends Controller
     public function store(Request $request)
     {
         $request->validate([
-            "transport_date" => "required|date",
+            "transport_date" => "required|date|after_or_equal:today",
             "destination" => "nullable|exists:provinces,id",
             "purpose" => "required|string",
             "specie_id" => "required|array",
             "quantity" => "required|array",
-            "specie_nature_id" => "required|exists:specie_natures,id"
+            "specie_nature_id" => "required|exists:specie_natures,id",
+            "destination_city" => "nullable|required_if:purpose,export|exists:cities,id"
         ], [
 
         ], [
-            "transport_date" => "Date of Application",
+            "transport_date" => "Date of Transport",
             "specie_nature_id" => "Nature of Species"
         ]);
 
@@ -135,8 +144,9 @@ class MyApplicationController extends Controller
                 'permittee_id' => Auth::user()->wcp()->id, 
                 'application_no' => $application_no, 
                 'application_status' => LtpApplication::STATUS_DRAFT, 
-                'application_date' => date('Y-m-d'), 
-                'transport_date' => $request->transport_date, 
+                'application_date' => now(), 
+                'transport_date' =>  $request->transport_date, 
+                'export_destination' => $request->purpose == 'export' ? $request->destination_city : null,
                 'purpose' => $request->purpose, 
                 'specie_nature_id' => $request->specie_nature_id,
                 'destination' => $request->purpose == 'local sale' ? $request->destination : ($request->purpose == 'export' ? 1: auth()->user()->personalInfo->barangay->municipality->province_id), 
@@ -190,6 +200,7 @@ class MyApplicationController extends Controller
     {
         $id = Crypt::decryptString($id);
 
+        $countries = City::query()->select('country')->distinct()->get();
         $provinces = Province::query()->with([
             'region'
         ])->get();
@@ -223,6 +234,7 @@ class MyApplicationController extends Controller
             "ltp_application" => $ltp_application,
             "ltp_application_species" => $ltp_application_species,
             "provinces" => $provinces,
+            "countries" => $countries,
             "specie_natures" => SpecieNature::all(),
             "species" => $permittee->permittee_species
         ]);
@@ -236,15 +248,17 @@ class MyApplicationController extends Controller
         //
         return DB::transaction(function () use ($request, $id) {
             $request->validate([
-                "transport_date" => "required|date",
+                "transport_date" => "required|date|after_or_equal:today",
+                "destination" => "nullable|required_if:purpose,local sale|exists:provinces,id",
+                "destination_city" => "nullable|required_if:purpose,export|exists:cities,id",
                 "purpose" => "required|string",
                 "specie_id" => "required|array",
                 "quantity" => "required|array",
-                "specie_nature_id" => "required|exists:specie_natures,id"
+                "specie_nature_id" => "required|exists:specie_natures,id",
             ],[
 
             ],[
-                "transport_date" => "Application Date",
+                "transport_date" => "Date of Transport",
                 "specie_nature_id" => "Nature of Species"
             ]);
 
@@ -261,6 +275,7 @@ class MyApplicationController extends Controller
             $ltp_application->application_status = LtpApplication::STATUS_DRAFT;
             $ltp_application->destination = $request->purpose == 'local sale' ? $request->destination : ($request->purpose == 'export' ? 1: null);
             $ltp_application->specie_nature_id = $request->specie_nature_id;
+            $ltp_application->export_destination = $request->purpose == 'export' ? $request->destination_city : null;
             $ltp_application->save();
 
             LtpApplicationSpecie::where("ltp_application_id", $ltp_application->id)->delete();
@@ -413,6 +428,12 @@ class MyApplicationController extends Controller
                 return redirect()->back()->with('error', 'Application not found!');
             }
 
+            // Stop before signatures/PDF generation for legacy drafts without a saved city.
+            if ($ltp_application->purpose === 'export' && !$ltp_application->exportDestination) {
+                return redirect()->route('myapplication.edit', Crypt::encryptString($ltp_application->id))
+                    ->with('error', 'Please select and save an export destination city before submitting this application.');
+            }
+
             // Compliance Checks
             if(!LtpApplication::validateSpecies($ltp_application->id)) {
                 return redirect()->back()->with('error', 'Application cannot have both endangered and non-endangered species! Endagered species must be submitted separately.');
@@ -426,18 +447,40 @@ class MyApplicationController extends Controller
                 return redirect()->back()->with('error', 'Application does not have all required attachments!');
             }
 
+            PrivacyAgreement::create([
+                "user_id" => $ltp_application->permittee->user_id,
+                "ltp_application_id" => $ltp_application->id,
+                "status" => "ACKNOWLEDGED",
+                "name" => $ltp_application->permittee->user->personalInfo->first_name . " " . $ltp_application->permittee->user->personalInfo->middle_name . " " . $ltp_application->permittee->user->personalInfo->last_name,
+                "version" => 1
+            ]);
+
             $wfp = $_permittee->getPermitteeWFP($ltp_application->permittee->user_id, "wfp");
             $wcp = $_permittee->getPermitteeWCP($ltp_application->permittee->user_id, "wcp");
             $signature = Signature::where("user_id", auth()->user()->id)->first();
             if(!$signature) {
                 return redirect()->back()->with('error', 'You have not uploaded your signature!');
             }
+
+            $eSignatureResponse = $this->getElectronicSignature(
+                $ltp_application->permittee->user->personalInfo->first_name . " " . $ltp_application->permittee->user->personalInfo->middle_name . " " . $ltp_application->permittee->user->personalInfo->last_name,
+                "Permittee",
+                Storage::disk('s3')->temporaryUrl("signatures/" . $signature->signature, now()->addMinutes(30)),
+                $ltp_application->application_no,
+                "5",
+                $ltp_application->id,
+                auth()->user()->id,
+                null
+            );
+            
+            $signatureImage = 'data:image/png;base64,' . base64_encode($eSignatureResponse->body());
+
             Pdf::view("pdfs.request-letter", [
                 "_helper" => $_helper,
                 "application" => $ltp_application,
                 "wfp" => $wfp,
                 "wcp" => $wcp,
-                "signatureUrl" => Storage::disk('s3')->temporaryUrl("signatures/" . $signature->signature, now()->addMinutes(30))
+                "signatureUrl" => $signatureImage
             ])
             ->waitUntilReady()
             ->format(Format::A4)
@@ -496,6 +539,12 @@ class MyApplicationController extends Controller
 
             if(!$ltp_application) {
                 return redirect()->back()->with('error', 'Application not found!');
+            }
+
+            // Stop before signatures/PDF generation for legacy drafts without a saved city.
+            if ($ltp_application->purpose === 'export' && !$ltp_application->exportDestination) {
+                return redirect()->route('myapplication.edit', Crypt::encryptString($ltp_application->id))
+                    ->with('error', 'Please select and save an export destination city before submitting this application.');
             }
 
             // Compliance Checks
@@ -578,13 +627,13 @@ class MyApplicationController extends Controller
                 return redirect()->back()->with('error', 'Application not found!');
             }
 
-            $ltp_application->application_status = LtpApplication::STATUS_CANCELLED;
+            $ltp_application->application_status = LtpApplication::STATUS_DRAFT;
             $ltp_application->save();
             
             LtpApplicationProgress::create([
                 "ltp_application_id" => $ltp_application->id,
                 "user_id" => Auth::user()->id,
-                "status" => LtpApplicationProgress::STATUS_CANCELLED,
+                "status" => LtpApplicationProgress::STATUS_DRAFT,
                 "description" => 'Application has been cancelled'
             ]);
 
